@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,7 +10,7 @@ import (
 )
 
 func TestHealthEndpoint(t *testing.T) {
-	handler := Handler(NewStrictHandler(Server{}, nil))
+	handler := NewHandler(Server{})
 
 	tests := []struct {
 		name       string
@@ -54,5 +56,34 @@ func TestHealthEndpoint(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// failingServer is a Server whose health check returns an internal error.
+type failingServer struct{ Server }
+
+func (failingServer) GetHealth(context.Context, GetHealthRequestObject) (GetHealthResponseObject, error) {
+	return nil, errors.New("database password is hunter2")
+}
+
+func TestHandlerErrorsAreHiddenFromClients(t *testing.T) {
+	handler := NewHandler(failingServer{})
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", got)
+	}
+	want := `{"message":"Something went wrong. Please try again."}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+	if strings.Contains(rec.Body.String(), "hunter2") {
+		t.Error("response leaked the internal error")
 	}
 }
