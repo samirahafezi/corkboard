@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+
+	"github.com/samirahafezi/corkboard/api/internal/users"
 )
 
 // Server implements the handlers defined by the OpenAPI contract.
@@ -38,4 +40,19 @@ func writeError(w http.ResponseWriter, status int, message string) {
 // GetHealth reports that the API is running.
 func (s Server) GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error) {
 	return GetHealth200JSONResponse{Status: Ok}, nil
+}
+
+// RequestMagicLink emails a sign-in link. For now, it only checks the email;
+// creating and sending the link come next.
+func (s Server) RequestMagicLink(ctx context.Context, request RequestMagicLinkRequestObject) (RequestMagicLinkResponseObject, error) {
+	// The generated code rejects a missing body first; this is a safety net.
+	if request.Body == nil {
+		return RequestMagicLink400JSONResponse{Message: "Enter your email address."}, nil
+	}
+
+	if _, err := users.NormalizeEmail(request.Body.Email); err != nil {
+		return RequestMagicLink400JSONResponse{Message: "Enter a valid email address."}, nil
+	}
+
+	return RequestMagicLink202Response{}, nil
 }
