@@ -54,7 +54,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           api.Handler(api.NewStrictHandler(api.Server{}, nil)),
+		Handler:           api.NewHandler(api.Server{}),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
