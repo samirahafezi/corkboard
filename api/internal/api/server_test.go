@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -85,5 +87,66 @@ func TestHandlerErrorsAreHiddenFromClients(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "hunter2") {
 		t.Error("response leaked the internal error")
+	}
+}
+
+func TestRequestMagicLink(t *testing.T) {
+	handler := NewHandler(Server{})
+
+	tests := []struct {
+		name        string
+		body        string // empty means no body at all
+		wantStatus  int
+		wantMessage string // checked only when set
+	}{
+		{
+			name:       "valid email is accepted",
+			body:       `{"email":"sam@school.org"}`,
+			wantStatus: http.StatusAccepted,
+		},
+		{
+			name:        "invalid email is rejected",
+			body:        `{"email":"not-an-email"}`,
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "Enter a valid email address.",
+		},
+		{
+			name:        "missing body is rejected",
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The request body must be valid JSON.",
+		},
+		{
+			name:        "malformed JSON is rejected",
+			body:        `{"email":`,
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The request body must be valid JSON.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var body io.Reader
+			if tt.body != "" {
+				body = strings.NewReader(tt.body)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/auth/magic-link", body)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d (body %q)", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if tt.wantMessage != "" {
+				var got Error
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+					t.Fatalf("decoding error body %q: %v", rec.Body.String(), err)
+				}
+				if got.Message != tt.wantMessage {
+					t.Errorf("message = %q, want %q", got.Message, tt.wantMessage)
+				}
+			}
+		})
 	}
 }

@@ -9,6 +9,10 @@ servers:
   - url: http://localhost:8080
     description: Local development
 
+# Every endpoint requires a signed-in session unless it opts out with `security: []`.
+security:
+  - sessionCookie: []
+
 paths:
   /health:
     get:
@@ -23,7 +27,44 @@ paths:
               schema:
                 $ref: "#/components/schemas/Health"
 
+  /auth/magic-link:
+    post:
+      operationId: requestMagicLink
+      summary: Email a sign-in link
+      description: >
+        Sends a single-use sign-in link if the email belongs to a user. The
+        response is the same whether or not an account exists, so it can't be
+        used to find out who uses Corkboard.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MagicLinkRequest"
+      responses:
+        "202":
+          description: Accepted. If the email belongs to a user, a sign-in link is on its way.
+        "400":
+          description: The email address isn't valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many sign-in requests. Try again later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
 components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+
   schemas:
     Health:
       type: object
@@ -34,4 +75,26 @@ components:
           type: string
           enum:
             - ok
+      additionalProperties: false
+
+    # Request schemas allow extra fields, because the server ignores them.
+    # Response schemas don't, so responses can't grow without a contract change.
+    MagicLinkRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          example: sam@school.org
+
+    Error:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: A short explanation that can be shown to the user.
       additionalProperties: false
