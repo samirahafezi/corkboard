@@ -18,6 +18,13 @@ type MagicLinkToken struct {
 	UsedAt    pgtype.Timestamptz
 }
 
+type Session struct {
+	TokenHash []byte
+	UserID    int64
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
 type User struct {
 	ID        int64
 	Email     string
