@@ -2,6 +2,31 @@
 
 A short log of meaningful technical choices, newest first. The initial stack is listed in `CLAUDE.md`.
 
+## 2026-12-27: Sign-in links open a page with a button, and carry the token after "#"
+
+**Decision:** A sign-in link looks like `/sign-in#token=...`. It opens a page with a "Sign in to Corkboard" button, and only clicking it sends the token to `POST /auth/sign-in`.
+
+**Alternatives considered:**
+
+- A `GET` link that signs in on the server and redirects: the simplest flow, but email security scanners open links, so they would use up the token before the user does.
+- A page that signs in as soon as it loads: one fewer click, but some scanners run the page's JavaScript, which has the same problem. It also needs care with React's development double-run of effects.
+- The token in the query string (`?token=`): browsers send it to the server, so it would land in server and proxy logs.
+
+**Reasoning:** The extra click makes the link reliable for school email accounts, which often have scanners. Browsers never send the part after `#` to a server, so the token stays out of logs and `Referer` headers, and the page removes it from the address bar after use.
+
+## 2026-12-27: Sessions in Postgres with a 30-day cookie, configured by APP_URL
+
+**Decision:** A session is a random token in an `HttpOnly`, `SameSite=Lax` cookie, and only its SHA-256 hash is stored, in a `sessions` table. Sessions last 30 days from sign-in. One setting, `APP_URL`, sets where sign-in links point, and the cookie is `Secure` whenever `APP_URL` uses `https`.
+
+**Alternatives considered:**
+
+- Signed, stateless cookies (such as JWTs): no table, but a session can't be ended on the server before it expires, so sign-out wouldn't really sign anyone out.
+- `SameSite=Strict`: stronger, but the cookie isn't sent when someone follows a link to the app from email, so they would look signed out on arrival.
+- Sliding expiry, which extends the session on each visit: friendlier for frequent users, but more writes and more to test. It can be added later.
+- Always `Secure`: some browsers, including Safari, may not keep a `Secure` cookie set over `http://localhost`, which would break local development.
+
+**Reasoning:** Database sessions make sign-out and removing a user take effect immediately, which matters for an app used by teenagers. Tying `Secure` to `APP_URL` means a deployment over HTTPS can't accidentally send the cookie without it.
+
 ## 2026-12-27: Store magic-link tokens as SHA-256 hashes, checked against the app clock
 
 **Decision:** A sign-in link carries a random token, and the database stores only its SHA-256 hash. Using a token is a single `UPDATE` that succeeds only if the token is unused and unexpired. The app passes in the current time for both creating and using a token, rather than relying on Postgres's `now()`.

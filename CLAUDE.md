@@ -128,6 +128,7 @@ Run from the repo root. `make help` lists every target.
 | Create a migration | `make migration name=create_clubs` |
 | Run the API on port 8080 | `make dev-api` |
 | Run the web app on port 5173, with `/api` forwarded to the API | `make dev-web` |
+| Sign in locally | `make create-admin email=you@school.org` once, then request a link at localhost:5173. Emails aren't sent yet: the link appears in the `make dev-api` log |
 | Regenerate code after changing the spec, queries, or migrations | `make generate` |
 | Run tests | `make test` (or `test-api`, `test-web`) |
 | Lint | `make lint` (or `lint-api`, `lint-web`) |

@@ -7,13 +7,17 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/samirahafezi/corkboard/api/internal/api"
+	"github.com/samirahafezi/corkboard/api/internal/auth"
 	"github.com/samirahafezi/corkboard/api/internal/database"
+	"github.com/samirahafezi/corkboard/api/internal/email"
 )
 
 const (
@@ -41,6 +45,11 @@ func run() error {
 		port = defaultPort
 	}
 
+	appURL, err := parseAppURL(os.Getenv("APP_URL"))
+	if err != nil {
+		return err
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -52,9 +61,18 @@ func run() error {
 	// server has finished shutting down.
 	defer pool.Close()
 
+	authService := &auth.Service{
+		Pool:   pool,
+		Sender: email.LogSender{},
+		Now:    time.Now,
+		AppURL: appURL.String(),
+	}
+	slog.Warn("emails are written to the log, not sent")
+
+	server := api.Server{Auth: authService, SecureCookies: appURL.Scheme == "https"}
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           api.NewHandler(api.Server{}),
+		Handler:           api.NewHandler(server, authService),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -89,4 +107,18 @@ func run() error {
 
 	slog.Info("server stopped cleanly")
 	return nil
+}
+
+// parseAppURL checks APP_URL, the address the web app is served from, such
+// as http://localhost:5173. Sign-in links point there, and the session cookie
+// is marked Secure when it uses https.
+func parseAppURL(raw string) (*url.URL, error) {
+	if raw == "" {
+		return nil, errors.New("APP_URL is not set: copy .env.example to .env, or set it in the environment")
+	}
+	u, err := url.Parse(strings.TrimSuffix(raw, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" {
+		return nil, fmt.Errorf("APP_URL must look like https://corkboard.example, got %q", raw)
+	}
+	return u, nil
 }

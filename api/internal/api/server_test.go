@@ -9,10 +9,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/samirahafezi/corkboard/api/internal/auth"
+	"github.com/samirahafezi/corkboard/api/internal/db"
 )
 
 func TestHealthEndpoint(t *testing.T) {
-	handler := NewHandler(Server{})
+	handler := NewHandler(Server{}, noSessions{})
 
 	tests := []struct {
 		name       string
@@ -61,6 +64,13 @@ func TestHealthEndpoint(t *testing.T) {
 	}
 }
 
+// noSessions is a SessionFinder for tests that don't sign in.
+type noSessions struct{}
+
+func (noSessions) UserForSession(context.Context, string) (db.User, error) {
+	return db.User{}, auth.ErrNoSession
+}
+
 // failingServer is a Server whose health check returns an internal error.
 type failingServer struct{ Server }
 
@@ -69,7 +79,7 @@ func (failingServer) GetHealth(context.Context, GetHealthRequestObject) (GetHeal
 }
 
 func TestHandlerErrorsAreHiddenFromClients(t *testing.T) {
-	handler := NewHandler(failingServer{})
+	handler := NewHandler(failingServer{}, noSessions{})
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	rec := httptest.NewRecorder()
 
@@ -90,8 +100,10 @@ func TestHandlerErrorsAreHiddenFromClients(t *testing.T) {
 	}
 }
 
-func TestRequestMagicLink(t *testing.T) {
-	handler := NewHandler(Server{})
+// TestRequestMagicLinkRejectsBadRequests covers requests that never reach
+// the auth service. Valid requests are covered in sign_in_test.go.
+func TestRequestMagicLinkRejectsBadRequests(t *testing.T) {
+	handler := NewHandler(Server{}, noSessions{})
 
 	tests := []struct {
 		name        string
@@ -99,11 +111,6 @@ func TestRequestMagicLink(t *testing.T) {
 		wantStatus  int
 		wantMessage string // checked only when set
 	}{
-		{
-			name:       "valid email is accepted",
-			body:       `{"email":"sam@school.org"}`,
-			wantStatus: http.StatusAccepted,
-		},
 		{
 			name:        "invalid email is rejected",
 			body:        `{"email":"not-an-email"}`,
