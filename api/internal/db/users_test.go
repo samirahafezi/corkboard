@@ -15,8 +15,9 @@ import (
 
 // Postgres error codes. See https://www.postgresql.org/docs/current/errcodes-appendix.html
 const (
-	uniqueViolation = "23505"
-	checkViolation  = "23514"
+	foreignKeyViolation = "23503"
+	uniqueViolation     = "23505"
+	checkViolation      = "23514"
 )
 
 func TestMain(m *testing.M) { dbtest.Main(m) }
