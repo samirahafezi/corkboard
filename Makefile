@@ -50,8 +50,8 @@ generate: ## Regenerate code from the OpenAPI spec and SQL queries
 
 test: test-api test-web ## Run Go and web tests
 
-test-api: ## Run Go tests
-	cd api && go test ./...
+test-api: ## Run Go tests with the race detector
+	cd api && go test -race ./...
 
 test-web: ## Run web tests
 	npm --prefix web test
