@@ -15,8 +15,9 @@ This is a personal side project built for learning and as a portfolio piece. The
 These rules matter more than speed.
 
 - **One step at a time.** Work only on the current step of the build plan below. Do not jump ahead or scaffold future features.
-- **Plan before code.** At the start of each task, explain your plan and wait for my go-ahead before writing code.
-- **Teach the Go.** I'm learning idiomatic Go. When you introduce a Go pattern, idiom, or standard library feature, briefly explain what it is and why it's the idiomatic choice. When a piece is a good learning exercise, offer to let me write it myself and review my version.
+- **Work in PR-sized chunks.** Group the work in a step into a few PRs, each a feature I can see or try where possible, rather than one PR per small piece. Keep moving: I want to get to product features, not spend weeks on setup.
+- **Plan once per PR.** Before starting a PR, give me a short plan and wait for my go-ahead, then build the whole PR without checking in on each piece. Stop and ask only for real decisions or surprises.
+- **Teach the Go briefly.** I'm learning idiomatic Go. In the PR description, add a few short notes on Go idioms or standard library features worth knowing, and point out any piece that would be a good exercise to read or rewrite. Keep explanations out of the way while building.
 - **Small, focused commits.** One logical change per commit, with clear messages (Conventional Commits style: `feat:`, `fix:`, `test:`, `chore:`, `docs:`, `ci:`).
 - **One branch per commit.** Create a new feature branch off the latest `main` for every new commit, and open its PR from that branch into `main`. Do not reuse long-lived branches.
 - **Never push, merge, or open PRs without asking.**
@@ -100,7 +101,12 @@ corkboard/
 Current step: **2. Auth and roles**
 
 1. **Foundation.** Monorepo structure, Go health-check endpoint, React page that calls it, OpenAPI spec with code generation, local Postgres in Docker. CI runs Go tests, `go vet`, linting, TypeScript checks, and an OpenAPI drift check, all blocking merges. Deployment is deferred until the app is shared (see `DECISIONS.md`).
-2. **Auth and roles.** Magic-link sign-in, sessions, user roles, authorization middleware, and tests proving each role can't do what it shouldn't.
+2. **Auth and roles.** Magic-link sign-in, sessions, user roles, authorization middleware, and tests proving each role can't do what it shouldn't. Remaining PRs:
+   1. Magic-link tokens table and queries.
+   2. Sign-in from start to finish: issue the link, a local email sender that logs it, redeem it, sessions and the cookie, `GET /me`, sign-out, and the sign-in page.
+   3. Authorization middleware, role tests, and rate limiting on sign-in requests.
+
+   Real email through Resend and the Cloudflare `/api` proxy wait until the app is shared.
 3. **Clubs and following.** Club directory, club pages, follow and unfollow.
 4. **Announcements and approval.** The state machine above, with tests for every transition.
 5. **The feed.** Chronological feed of published posts from followed clubs.
