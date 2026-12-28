@@ -17,7 +17,9 @@ import (
 	"github.com/samirahafezi/corkboard/api/internal/api"
 	"github.com/samirahafezi/corkboard/api/internal/auth"
 	"github.com/samirahafezi/corkboard/api/internal/database"
+	"github.com/samirahafezi/corkboard/api/internal/db"
 	"github.com/samirahafezi/corkboard/api/internal/email"
+	"github.com/samirahafezi/corkboard/api/internal/ratelimit"
 )
 
 const (
@@ -29,6 +31,10 @@ const (
 	idleTimeout       = 60 * time.Second
 
 	shutdownTimeout = 10 * time.Second
+
+	// Each IP address can request this many sign-in links per window.
+	magicLinkRequestsPerIP = 10
+	magicLinkRateWindow    = 15 * time.Minute
 )
 
 func main() {
@@ -69,10 +75,18 @@ func run() error {
 	}
 	slog.Warn("emails are written to the log, not sent")
 
-	server := api.Server{Auth: authService, SecureCookies: appURL.Scheme == "https"}
+	server := api.Server{Auth: authService, Queries: db.New(pool), SecureCookies: appURL.Scheme == "https"}
+	handler, err := api.NewHandler(server, api.Options{
+		Sessions:         authService,
+		MagicLinkLimiter: ratelimit.New(magicLinkRequestsPerIP, magicLinkRateWindow, time.Now),
+	})
+	if err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           api.NewHandler(server, authService),
+		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,

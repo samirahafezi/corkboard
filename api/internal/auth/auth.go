@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,6 +27,10 @@ const (
 	LinkTTL = 15 * time.Minute
 	// SessionTTL is how long a session lasts before the user signs in again.
 	SessionTTL = 30 * 24 * time.Hour
+
+	// MaxActiveLinks is how many unexpired links one user can have. Further
+	// requests send nothing, so no one can flood an inbox.
+	MaxActiveLinks = 3
 
 	// tokenBytes is the amount of randomness in each token: 256 bits.
 	tokenBytes = 32
@@ -49,9 +54,10 @@ type Service struct {
 	AppURL string
 }
 
-// RequestMagicLink emails a sign-in link to email, if it belongs to a user.
-// It returns nil whether or not the user exists, so callers can't reveal who
-// has an account. email must already be normalized.
+// RequestMagicLink emails a sign-in link to email, if it belongs to a user
+// who has fewer than MaxActiveLinks unexpired links. It returns nil in every
+// one of those cases, so callers can't reveal who has an account. email must
+// already be normalized.
 func (s *Service) RequestMagicLink(ctx context.Context, email string) error {
 	q := db.New(s.Pool)
 
@@ -63,11 +69,22 @@ func (s *Service) RequestMagicLink(ctx context.Context, email string) error {
 		return fmt.Errorf("finding user: %w", err)
 	}
 
+	now := s.Now()
+	active, err := q.CountActiveMagicLinkTokens(ctx, db.CountActiveMagicLinkTokensParams{UserID: user.ID, Now: now})
+	if err != nil {
+		return fmt.Errorf("counting sign-in links: %w", err)
+	}
+	if active >= MaxActiveLinks {
+		// Log the user's ID rather than their email, to keep it out of logs.
+		slog.InfoContext(ctx, "not sending sign-in link: too many active links", "user_id", user.ID)
+		return nil
+	}
+
 	token, hash := newToken()
 	err = q.CreateMagicLinkToken(ctx, db.CreateMagicLinkTokenParams{
 		TokenHash: hash,
 		UserID:    user.ID,
-		ExpiresAt: s.Now().Add(LinkTTL),
+		ExpiresAt: now.Add(LinkTTL),
 	})
 	if err != nil {
 		return fmt.Errorf("storing sign-in token: %w", err)

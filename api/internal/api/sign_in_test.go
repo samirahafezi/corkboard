@@ -83,7 +83,7 @@ func newSignInFixture(t *testing.T) *signInFixture {
 
 	f := &signInFixture{outbox: &outbox{}, now: time.Now()}
 	svc := &auth.Service{Pool: pool, Sender: f.outbox, Now: f.clock, AppURL: testAppURL}
-	f.server = httptest.NewServer(NewHandler(Server{Auth: svc}, svc))
+	f.server = httptest.NewServer(newTestHandler(t, Server{Auth: svc, Queries: db.New(pool)}, svc))
 	t.Cleanup(f.server.Close)
 
 	jar, err := cookiejar.New(nil)

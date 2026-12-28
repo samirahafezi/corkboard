@@ -96,3 +96,27 @@ func TestCreateAdminRefusesExistingStudent(t *testing.T) {
 		t.Errorf("role = %q, want it to stay %q", student.Role, users.RoleStudent)
 	}
 }
+
+func TestCreateUser(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	q := db.New(dbtest.NewPool(t))
+
+	for _, role := range []string{users.RoleStudent, users.RoleStaff, users.RoleAdmin} {
+		email := role + "@school.org"
+		user, err := users.CreateUser(ctx, q, strings.ToUpper(email), role)
+		if err != nil {
+			t.Fatalf("CreateUser(%s): %v", role, err)
+		}
+		if user.Email != email || user.Role != role {
+			t.Errorf("created %+v, want email %s and role %s", user, email, role)
+		}
+	}
+
+	if _, err := users.CreateUser(ctx, q, "lead@school.org", "club_lead"); !errors.Is(err, users.ErrInvalidRole) {
+		t.Errorf("CreateUser with unknown role error = %v, want ErrInvalidRole", err)
+	}
+	if _, err := users.CreateUser(ctx, q, "Student@school.org", users.RoleStaff); !errors.Is(err, users.ErrUserExists) {
+		t.Errorf("CreateUser with existing email error = %v, want ErrUserExists", err)
+	}
+}

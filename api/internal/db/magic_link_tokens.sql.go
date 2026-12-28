@@ -10,6 +10,27 @@ import (
 	"time"
 )
 
+const countActiveMagicLinkTokens = `-- name: CountActiveMagicLinkTokens :one
+SELECT count(*)
+FROM magic_link_tokens
+WHERE user_id = $1
+  AND expires_at > $2::timestamptz
+`
+
+type CountActiveMagicLinkTokensParams struct {
+	UserID int64
+	Now    time.Time
+}
+
+// Counts a user's links that haven't expired, used or not, to limit how many
+// emails one address can be sent.
+func (q *Queries) CountActiveMagicLinkTokens(ctx context.Context, arg CountActiveMagicLinkTokensParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveMagicLinkTokens, arg.UserID, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createMagicLinkToken = `-- name: CreateMagicLinkToken :exec
 INSERT INTO magic_link_tokens (token_hash, user_id, expires_at)
 VALUES ($1, $2, $3)

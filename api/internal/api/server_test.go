@@ -9,13 +9,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samirahafezi/corkboard/api/internal/auth"
 	"github.com/samirahafezi/corkboard/api/internal/db"
+	"github.com/samirahafezi/corkboard/api/internal/ratelimit"
 )
 
 func TestHealthEndpoint(t *testing.T) {
-	handler := NewHandler(Server{}, noSessions{})
+	handler := newTestHandler(t, Server{}, noSessions{})
 
 	tests := []struct {
 		name       string
@@ -64,6 +66,17 @@ func TestHealthEndpoint(t *testing.T) {
 	}
 }
 
+// newTestHandler returns the API handler with a rate limit high enough that
+// tests never reach it, unless they set their own.
+func newTestHandler(t *testing.T, si StrictServerInterface, sessions SessionFinder) http.Handler {
+	t.Helper()
+	h, err := NewHandler(si, Options{Sessions: sessions, MagicLinkLimiter: ratelimit.New(1000, time.Minute, time.Now)})
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	return h
+}
+
 // noSessions is a SessionFinder for tests that don't sign in.
 type noSessions struct{}
 
@@ -79,7 +92,7 @@ func (failingServer) GetHealth(context.Context, GetHealthRequestObject) (GetHeal
 }
 
 func TestHandlerErrorsAreHiddenFromClients(t *testing.T) {
-	handler := NewHandler(failingServer{}, noSessions{})
+	handler := newTestHandler(t, failingServer{}, noSessions{})
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	rec := httptest.NewRecorder()
 
@@ -103,7 +116,7 @@ func TestHandlerErrorsAreHiddenFromClients(t *testing.T) {
 // TestRequestMagicLinkRejectsBadRequests covers requests that never reach
 // the auth service. Valid requests are covered in sign_in_test.go.
 func TestRequestMagicLinkRejectsBadRequests(t *testing.T) {
-	handler := NewHandler(Server{}, noSessions{})
+	handler := newTestHandler(t, Server{}, noSessions{})
 
 	tests := []struct {
 		name        string
