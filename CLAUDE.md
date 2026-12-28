@@ -69,6 +69,7 @@ corkboard/
 - `openapi/openapi.yaml` is the single source of truth for the API.
 - Change the spec first, then regenerate code. Never hand-edit generated files.
 - CI fails if generated code is out of date with the spec.
+- Every endpoint requires sign-in unless it has `security: []`. To limit an endpoint to some base roles, add `x-allowed-roles: [admin]`. The API enforces both from the spec before the handler runs, and `TestEveryOperationEnforcesItsAccessRule` checks every endpoint automatically. Checks that depend on a specific club, like "leads this club", belong in the handler.
 
 ## Security expectations
 
@@ -98,16 +99,11 @@ corkboard/
 
 ## Build plan
 
-Current step: **2. Auth and roles**
+Current step: **3. Clubs and following**
 
 1. **Foundation.** Monorepo structure, Go health-check endpoint, React page that calls it, OpenAPI spec with code generation, local Postgres in Docker. CI runs Go tests, `go vet`, linting, TypeScript checks, and an OpenAPI drift check, all blocking merges. Deployment is deferred until the app is shared (see `DECISIONS.md`).
-2. **Auth and roles.** Magic-link sign-in, sessions, user roles, authorization middleware, and tests proving each role can't do what it shouldn't. Remaining PRs:
-   1. Magic-link tokens table and queries.
-   2. Sign-in from start to finish: issue the link, a local email sender that logs it, redeem it, sessions and the cookie, `GET /me`, sign-out, and the sign-in page.
-   3. Authorization middleware, role tests, and rate limiting on sign-in requests.
-
-   Real email through Resend and the Cloudflare `/api` proxy wait until the app is shared.
-3. **Clubs and following.** Club directory, club pages, follow and unfollow.
+2. **Auth and roles.** Magic-link sign-in, sessions, user roles, authorization middleware, and tests proving each role can't do what it shouldn't. Done. Real email through Resend and the Cloudflare `/api` proxy wait until the app is shared.
+3. **Clubs and following.** Club directory, club pages, follow and unfollow. Club lead and staff advisor checks, and their tests, arrive here with clubs.
 4. **Announcements and approval.** The state machine above, with tests for every transition.
 5. **The feed.** Chronological feed of published posts from followed clubs.
 6. **Weekly digest.** Scheduled Go job emailing each student their followed clubs' posts.

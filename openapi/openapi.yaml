@@ -9,7 +9,10 @@ servers:
   - url: http://localhost:8080
     description: Local development
 
-# Every endpoint requires a signed-in session unless it opts out with `security: []`.
+# Every endpoint requires a signed-in session unless it opts out with
+# `security: []`. An endpoint limited to some roles lists them in
+# `x-allowed-roles`. The API enforces both from this file, and returns 401 or
+# 403 before the handler runs.
 security:
   - sessionCookie: []
 
@@ -113,13 +116,61 @@ paths:
               schema:
                 $ref: "#/components/schemas/Me"
         "401":
-          description: Not signed in.
+          $ref: "#/components/responses/Unauthorized"
+
+  /users:
+    post:
+      operationId: createUser
+      summary: Add a user
+      description: >
+        Adds a student, staff member, or admin, who can then sign in with a
+        magic link. No one can create their own account.
+      x-allowed-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: The user was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: The email address or role isn't valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: A user with that email address already exists.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
 
 components:
+  responses:
+    Unauthorized:
+      description: Not signed in.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: Signed in, but this role can't do this.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
   securitySchemes:
     sessionCookie:
       type: apiKey
@@ -160,6 +211,43 @@ components:
           maxLength: 100
           description: The token from the sign-in link.
 
+    Role:
+      type: string
+      enum:
+        - student
+        - staff
+        - admin
+
+    CreateUserRequest:
+      type: object
+      required:
+        - email
+        - role
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          example: sam@school.org
+        role:
+          $ref: "#/components/schemas/Role"
+
+    User:
+      type: object
+      required:
+        - id
+        - email
+        - role
+      properties:
+        id:
+          type: integer
+          format: int64
+        email:
+          type: string
+          example: sam@school.org
+        role:
+          $ref: "#/components/schemas/Role"
+      additionalProperties: false
+
     Me:
       type: object
       required:
@@ -170,11 +258,7 @@ components:
           type: string
           example: sam@school.org
         role:
-          type: string
-          enum:
-            - student
-            - staff
-            - admin
+          $ref: "#/components/schemas/Role"
       additionalProperties: false
 
     Error:

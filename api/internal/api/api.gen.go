@@ -7,11 +7,17 @@ package api
 
 import (
 	"bytes"
+	"compress/flate"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"path"
+	"strings"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/oapi-codegen/runtime"
 )
 
@@ -30,15 +36,15 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
-// Defines values for MeRole.
+// Defines values for Role.
 const (
-	Admin   MeRole = "admin"
-	Staff   MeRole = "staff"
-	Student MeRole = "student"
+	Admin   Role = "admin"
+	Staff   Role = "staff"
+	Student Role = "student"
 )
 
-// Valid indicates whether the value is a known member of the MeRole enum.
-func (e MeRole) Valid() bool {
+// Valid indicates whether the value is a known member of the Role enum.
+func (e Role) Valid() bool {
 	switch e {
 	case Admin:
 		return true
@@ -49,6 +55,13 @@ func (e MeRole) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// CreateUserRequest defines model for CreateUserRequest.
+type CreateUserRequest struct {
+	// Email Example: sam@school.org
+	Email string `json:"email"`
+	Role  Role   `json:"role"`
 }
 
 // Error defines model for Error.
@@ -75,11 +88,11 @@ type MagicLinkRequest struct {
 type Me struct {
 	// Email Example: sam@school.org
 	Email string `json:"email"`
-	Role  MeRole `json:"role"`
+	Role  Role   `json:"role"`
 }
 
-// MeRole defines model for Me.Role.
-type MeRole string
+// Role defines model for Role.
+type Role string
 
 // SignInRequest defines model for SignInRequest.
 type SignInRequest struct {
@@ -87,11 +100,28 @@ type SignInRequest struct {
 	Token string `json:"token"`
 }
 
+// User defines model for User.
+type User struct {
+	// Email Example: sam@school.org
+	Email string `json:"email"`
+	Id    int64  `json:"id"`
+	Role  Role   `json:"role"`
+}
+
+// Forbidden defines model for Forbidden.
+type Forbidden = Error
+
+// Unauthorized defines model for Unauthorized.
+type Unauthorized = Error
+
 // RequestMagicLinkJSONRequestBody defines body for RequestMagicLink for application/json ContentType.
 type RequestMagicLinkJSONRequestBody = MagicLinkRequest
 
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
+
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody = CreateUserRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -110,6 +140,9 @@ type ServerInterface interface {
 	// GetMe Get the signed-in user
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// CreateUser Add a user
+	// (POST /users)
+	CreateUser(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -182,6 +215,20 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateUser(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUser(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -316,9 +363,14 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/sign-in", wrapper.SignIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/sign-out", wrapper.SignOut)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 
 	return m
 }
+
+type ForbiddenJSONResponse Error
+
+type UnauthorizedJSONResponse Error
 
 type RequestMagicLinkRequestObject struct {
 	Body *RequestMagicLinkJSONRequestBody
@@ -467,7 +519,7 @@ func (response GetMe200JSONResponse) VisitGetMeResponse(w http.ResponseWriter) e
 	return err
 }
 
-type GetMe401JSONResponse Error
+type GetMe401JSONResponse struct{ UnauthorizedJSONResponse }
 
 func (response GetMe401JSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
 
@@ -477,6 +529,84 @@ func (response GetMe401JSONResponse) VisitGetMeResponse(w http.ResponseWriter) e
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUserRequestObject struct {
+	Body *CreateUserJSONRequestBody
+}
+
+type CreateUserResponseObject interface {
+	VisitCreateUserResponse(w http.ResponseWriter) error
+}
+
+type CreateUser201JSONResponse User
+
+func (response CreateUser201JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser400JSONResponse Error
+
+func (response CreateUser400JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateUser401JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateUser403JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUser409JSONResponse Error
+
+func (response CreateUser409JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -498,6 +628,9 @@ type StrictServerInterface interface {
 	// GetMe Get the signed-in user
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// CreateUser Add a user
+	// (POST /users)
+	CreateUser(ctx context.Context, request CreateUserRequestObject) (CreateUserResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -671,4 +804,157 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	} else if response != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
 	}
+}
+
+// CreateUser operation middleware
+func (sh *strictHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
+	var request CreateUserRequestObject
+
+	var body CreateUserJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateUser(ctx, request.(CreateUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateUserResponseObject); ok {
+		if err := validResponse.VisitCreateUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
+// Stored as a slice of fixed-width chunks rather than one concatenated
+// const string: with thousands of chunks the chained `+` fold is several
+// times slower for the Go compiler than parsing a slice literal.
+var swaggerSpec = []string{
+	"xFhbc9vGDv4rmD1n5rxQFzs+nVRPdT1p6mmSZpL4yfUDxIXIjchdZhe0rGb03zvYpe6SHbex+0aRewHw",
+	"ffgA6KvKXd04S5aDGn1VnkLjbKD44xfnx0ZrsvIjd5bJsjxi01QmRzbODj4HFz+HvKQa5em/niZqpP4z",
+	"WJ88SF/D4JX3zqvFYpEpTSH3ppFD1Eh9NIUlDcZmMG4ZuDQBvKsIcrT/Y9AuvuqrRaauLLZcOm/+JP30",
+	"hr1zDGFpXF/Jgm6PHHnhCZmuAvkP9KWlEK1ovGvIs0lBpBpNFR/usG4qUiMVsP4p5KVzVd/5QmWqxrs3",
+	"ZAsu1ej0/2eZ4nkT17E3thCfJRQPufBB1oh9nr60xktwrrvbuwNuVie78WfKWU5OjkvstDbiM1bvN+yf",
+	"YBUo23GpphCwiAZtB+scQuk8A901FdqIA3CJLCjCmOTrzAILmARtIN9Xe87uOLC865DtvxJWErNHGR8Y",
+	"uU3I2LaWK9x04/QjZnS7DlnxFguTvzF2+pQUOAjrQWvokfH4FuOekY8fupOX4ARutWR3JhBMJipTqGtj",
+	"DyCWRRG5tEdhYDdNUrZN2k8lQfwEE+/qSE1J+J6xUBk77W+DczIcPgROuueQcyIUzwGPicI4cb5GViNl",
+	"LP9wtl5nLFNB/h/haLTKHgJTpJLy1huef5SzuvyjEIyzF85NTbzbCAh5+pkpi3X0Ja1aG42N+Y3mSaGN",
+	"nbhD4pNjVWcQXG6w6tWkDfYmngjQWtfanGqyDGOHXsPEeShNUUIKJORVOw5RjQzHIF84P01Lz99fqkzd",
+	"kg/pnmH/pD+U4LmGLDZGjdSL/rD/QmWqQS6jkwMpUYNalKEnJIpkdImUO4WPrA6AEIwtKuq1YZt9YCaR",
+	"kTHUMKbK2SKIgmLSTxD2Los2mJDoizXBrCQuyYPzYB0DWsA8d60VdTaBgwQKDHcFdhz1WMvJE2M1uJZh",
+	"Vjp5GWAVi/4fgojQM2r7pVYj1aXbSgVVIgoF/tnp+Xcr0Hsqu9imJPuW4ouN/uV0eHqAJnlODZPuw+W9",
+	"oc0iKJtIBHAWDAeY4Tx2ImfD4dM3IJ9WJqLWnkIAEwSxW6yMTmac/vgMZjgHNdr5KiYdyKEPn/wcsECJ",
+	"E7LU9M3MV6Prm0yFtq7Rz9VIvUqubIU2bkgp070+ni9XQsi2icgl1UarITB6jmmUdCPlxfKOBguCEBMt",
+	"NpazkuyqBYG8Mvk0RGDHLbOzGXiMqcMl2vXiFQkasqRj+iRcQo7Wkg+p1ZHPcW3oUktSetPgQ0mUKtcT",
+	"pc52WfymvDk7IFSrJnhbcwJxpzop9JCkXLS0JNTk45EfiXtryV/bvVtJF8+ZVktEjY3JlEnfKlHJRDSx",
+	"8oR6HmXxfkpLZMBYmBkuN3gZu4n7ie5aPs70V4mv68CmUuApKRFlkflYzXAeIK8I/TEc9rn2e8vqEaC7",
+	"lv82nvdpgdXR4rz1XkrzsujHKJWr5r6gGJ1tL14Td+3/nh/fjz3dDUfoc/7+UqDwrbXGFvdz5KKkfJoE",
+	"gve2Jodrus/Zt/SUjr6lY06m2VcInOa1mJ8nx85bGTjYmtJjZFaxeE286rLXR6cgyFM4nhPnOjVLaSjI",
+	"IM4EUFM9loItWSvDQRZbF5k5WcQ7bOYnQuzKUmsP75xkUlyax1FedhgPMqZ27dIhuV6P/U8k2fv/K3yT",
+	"bJ98NwOuEiIHKRGr5gyDNCSk/81OyPn0J9FeR/R4hsqmFw9vWv8lFnc8Q+N13sU7FRfknRAsy1Rq6vs7",
+	"qXauddfOqkzd9bCq3Ix0T4IWZIzrZuldld6b0q5vFiJn5G9jel7v5uUbl2MFmm6pck2d5vXWV2qkSuZm",
+	"NBhUsqB0gUcvhy+HanGz+CsAAP//",
+}
+
+// decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
+// after base64-decoding and flate-decompressing the embedded blob.
+func decodeSpec() ([]byte, error) {
+	encoded := strings.Join(swaggerSpec, "")
+	compressed, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("error base64 decoding spec: %w", err)
+	}
+	zr := flate.NewReader(bytes.NewReader(compressed))
+	var buf bytes.Buffer
+	if _, err := buf.ReadFrom(zr); err != nil {
+		return nil, fmt.Errorf("read flate: %w", err)
+	}
+	if err := zr.Close(); err != nil {
+		return nil, fmt.Errorf("close flate reader: %w", err)
+	}
+
+	return buf.Bytes(), nil
+}
+
+var rawSpec = decodeSpecCached()
+
+// a naive cache of the decoded OpenAPI spec
+func decodeSpecCached() func() ([]byte, error) {
+	data, err := decodeSpec()
+	return func() ([]byte, error) {
+		return data, err
+	}
+}
+
+// Constructs a synthetic filesystem for resolving external references when loading openapi specifications.
+func PathToRawSpec(pathToFile string) map[string]func() ([]byte, error) {
+	res := make(map[string]func() ([]byte, error))
+	if len(pathToFile) > 0 {
+		res[pathToFile] = rawSpec
+	}
+
+	return res
+}
+
+// GetSpec returns the OpenAPI specification corresponding to the generated
+// code in this file. External references in the spec are resolved through
+// PathToRawSpec; externally-referenced files must be embedded in their
+// corresponding Go packages (via the import-mapping feature). URL-based
+// external refs are not supported.
+func GetSpec() (swagger *openapi3.T, err error) {
+	resolvePath := PathToRawSpec("")
+
+	loader := openapi3.NewLoader()
+	loader.IsExternalRefsAllowed = true
+	loader.ReadFromURIFunc = func(loader *openapi3.Loader, url *url.URL) ([]byte, error) {
+		pathToFile := url.String()
+		pathToFile = path.Clean(pathToFile)
+		getSpec, ok := resolvePath[pathToFile]
+		if !ok {
+			err1 := fmt.Errorf("path not found: %s", pathToFile)
+			return nil, err1
+		}
+		return getSpec()
+	}
+	var specData []byte
+	specData, err = rawSpec()
+	if err != nil {
+		return
+	}
+	swagger, err = loader.LoadFromData(specData)
+	if err != nil {
+		return
+	}
+	return
+}
+
+// GetSpecJSON returns the raw JSON bytes of the embedded OpenAPI
+// specification: decompressed but not unmarshaled. External references
+// are not resolved here; the bytes are the spec exactly as embedded by
+// codegen. The result is cached at package init time, so repeated calls
+// are cheap.
+func GetSpecJSON() ([]byte, error) {
+	return rawSpec()
+}
+
+// GetSwagger returns the OpenAPI specification corresponding to the
+// generated code in this file.
+//
+// Deprecated: GetSwagger predates kin-openapi renaming openapi3.Swagger
+// to openapi3.T. Use [GetSpec] instead. This wrapper is retained for
+// backwards compatibility.
+func GetSwagger() (*openapi3.T, error) {
+	return GetSpec()
 }

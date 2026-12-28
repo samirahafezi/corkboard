@@ -98,6 +98,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a user
+         * @description Adds a student, staff member, or admin, who can then sign in with a magic link. No one can create their own account.
+         */
+        post: operations["createUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -114,18 +134,50 @@ export interface components {
             /** @description The token from the sign-in link. */
             token: string;
         };
+        /** @enum {string} */
+        Role: "student" | "staff" | "admin";
+        CreateUserRequest: {
+            /** @example sam@school.org */
+            email: string;
+            role: components["schemas"]["Role"];
+        };
+        User: {
+            /** Format: int64 */
+            id: number;
+            /** @example sam@school.org */
+            email: string;
+            role: components["schemas"]["Role"];
+        };
         Me: {
             /** @example sam@school.org */
             email: string;
-            /** @enum {string} */
-            role: "student" | "staff" | "admin";
+            role: components["schemas"]["Role"];
         };
         Error: {
             /** @description A short explanation that can be shown to the user. */
             message: string;
         };
     };
-    responses: never;
+    responses: {
+        /** @description Not signed in. */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Signed in, but this role can't do this. */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;
@@ -262,8 +314,44 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
-            /** @description Not signed in. */
-            401: {
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description The user was added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description The email address or role isn't valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description A user with that email address already exists. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

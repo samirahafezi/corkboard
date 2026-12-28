@@ -20,3 +20,11 @@ WHERE token_hash = sqlc.arg(token_hash)
   AND used_at IS NULL
   AND expires_at > sqlc.arg(now)::timestamptz
 RETURNING user_id;
+
+-- name: CountActiveMagicLinkTokens :one
+-- Counts a user's links that haven't expired, used or not, to limit how many
+-- emails one address can be sent.
+SELECT count(*)
+FROM magic_link_tokens
+WHERE user_id = sqlc.arg(user_id)
+  AND expires_at > sqlc.arg(now)::timestamptz;

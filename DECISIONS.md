@@ -2,6 +2,30 @@
 
 A short log of meaningful technical choices, newest first. The initial stack is listed in `CLAUDE.md`.
 
+## 2026-12-28: Enforce sign-in and roles from the OpenAPI spec
+
+**Decision:** The server embeds the spec and reads each operation's rule when it starts. Operations require sign-in unless they have `security: []`, and `x-allowed-roles` limits one to some base roles. A middleware applies the rule after routing, before the request body is read, and returns 401 or 403. A route missing from the spec requires sign-in.
+
+**Alternatives considered:**
+
+- A check at the top of each handler: simple, but easy to forget on a new endpoint, and nothing would catch it.
+- A list of public operations in Go: works, but repeats the spec and can drift from it.
+- Per-route middleware set up by hand: the same drift problem, with more wiring.
+
+**Reasoning:** The spec already says which endpoints are public, so enforcing it from there keeps one source of truth, and the documented contract is exactly what runs. A test sends a request to every operation as signed out and as every role, so new endpoints are covered automatically. The cost is depending on kin-openapi at runtime, which oapi-codegen already uses. Club-specific checks, such as "leads this club", still go in handlers, because they depend on the data.
+
+## 2026-12-28: Limit sign-in link requests per email and per IP address
+
+**Decision:** A user can have at most 3 unexpired sign-in links. Further requests send nothing but still return 202. Separately, each IP address can request 10 links per 15 minutes, then gets 429 with `Retry-After`. The IP limit counts in memory.
+
+**Alternatives considered:**
+
+- Returning 429 for the per-email limit: it would reveal which addresses have accounts, because unknown addresses never reach the limit.
+- Storing IP counts in Postgres or Redis: needed with several servers, but there is only one.
+- `golang.org/x/time/rate`: a token bucket per key works, but it still needs code to track and expire keys, and a fixed window is easier to explain in a 429 response.
+
+**Reasoning:** The per-email limit stops anyone from flooding one inbox, without revealing anything. The per-IP limit slows down someone trying many addresses. **When deploying:** behind the Cloudflare proxy, every request arrives from Cloudflare's addresses, so the IP limit must read the client address the proxy forwards (`CF-Connecting-IP`), and accept it only from the proxy.
+
 ## 2026-12-27: Sign-in links open a page with a button, and carry the token after "#"
 
 **Decision:** A sign-in link looks like `/sign-in#token=...`. It opens a page with a "Sign in to Corkboard" button, and only clicking it sends the token to `POST /auth/sign-in`.

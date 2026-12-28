@@ -236,3 +236,27 @@ func TestUnknownSession(t *testing.T) {
 		t.Errorf("error = %v, want ErrNoSession", err)
 	}
 }
+
+func TestRequestMagicLinkLimitsActiveLinks(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newFixture(t)
+
+	for range auth.MaxActiveLinks + 1 {
+		if err := f.svc.RequestMagicLink(ctx, f.user.Email); err != nil {
+			t.Fatalf("RequestMagicLink: %v", err)
+		}
+	}
+	if n := len(f.outbox.messages); n != auth.MaxActiveLinks {
+		t.Fatalf("%d emails sent, want %d", n, auth.MaxActiveLinks)
+	}
+
+	// Once the earlier links expire, a new one can be sent.
+	f.clock.Advance(auth.LinkTTL)
+	if err := f.svc.RequestMagicLink(ctx, f.user.Email); err != nil {
+		t.Fatalf("RequestMagicLink: %v", err)
+	}
+	if n := len(f.outbox.messages); n != auth.MaxActiveLinks+1 {
+		t.Errorf("%d emails sent after the links expired, want %d", n, auth.MaxActiveLinks+1)
+	}
+}
