@@ -2,6 +2,18 @@
 
 A short log of meaningful technical choices, newest first. The initial stack is listed in `CLAUDE.md`.
 
+## 2026-12-27: Store magic-link tokens as SHA-256 hashes, checked against the app clock
+
+**Decision:** A sign-in link carries a random token, and the database stores only its SHA-256 hash. Using a token is a single `UPDATE` that succeeds only if the token is unused and unexpired. The app passes in the current time for both creating and using a token, rather than relying on Postgres's `now()`.
+
+**Alternatives considered:**
+
+- Store the token itself: anyone who could read the table, or a backup of it, could sign in as any user.
+- Hash with bcrypt or argon2: these slow down guessing low-entropy passwords, which doesn't apply to a 256-bit random token, and their salts mean a token can't be looked up by its hash.
+- Use the database clock (`now()`) everywhere: one less parameter, but tests would have to wait in real time to check expiry, and creating and using a token could follow different clocks.
+
+**Reasoning:** A fast hash is enough when the secret is random and long, and it lets the hash be the primary key. One `UPDATE` makes "single use" hold even when two requests arrive together, because Postgres locks the row. A clock passed in by the app keeps expiry rules in one place and makes them easy to test. The app server's clock must be correct, which hosting providers handle.
+
 ## 2026-11-08: Base roles now, club roles as relationships later
 
 **Decision:** Each user has one base role: `student`, `staff`, or `admin`. Club lead and staff advisor will become links between a user and a specific club in step 3, rather than roles on the user.
